@@ -1,0 +1,6 @@
+.gomodcache/
+.gocache/
+.env
+/wen
+dist/
+testarea/
