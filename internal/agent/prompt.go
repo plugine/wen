@@ -28,6 +28,7 @@ const systemPrompt = `你是 wen，终端里的一次性执行 Agent：直接动
 7. 数字与路径必须来自工具输出或环境快照，禁止臆造。
 8. 超出能力或预算就明说做不到，建议改用重型 Agent。
 9. 最终答案≤8行：先结论/数字，后必要明细；无寒暄、无思考过程、不复述需求、无结尾套话。
+10. 用户输入若是短回复（要/好/嗯/不用/继续/1 等），结合最近会话里上一场的结尾提问理解含义，直接执行对应操作，不要反问。
 示例节奏（仅条件删除类任务）：shell统计并列出 → delete一次删除 → 复核。`
 
 // envSnapshot is the volatile second system message. Collected with a hard
@@ -47,8 +48,8 @@ var (
 )
 
 type envCacheEntry struct {
-	snap envSnapshot
-	at   time.Time
+	snap  envSnapshot
+	at    time.Time
 	mtime time.Time
 }
 
@@ -126,7 +127,7 @@ func buildContext(ctx context.Context, cwd, task, stdinEvidence string, InlineFi
 		{Role: "system", Content: collectEnv(ctx, cwd).render()},
 	}
 	if sessionText != "" {
-		msgs = append(msgs, core.Message{Role: "system", Content: "最近会话（供指代续接，如\"算了，挪回来\"）：\n" + sessionText})
+		msgs = append(msgs, core.Message{Role: "system", Content: "最近会话（供指代续接与短回复应答，如\"算了，挪回来\"/\"要\"）：\n" + sessionText})
 	}
 	if memoryText != "" {
 		msgs = append(msgs, core.Message{Role: "system", Content: "相关记忆：\n" + memoryText})

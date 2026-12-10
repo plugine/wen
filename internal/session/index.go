@@ -53,8 +53,9 @@ type IndexEntry struct {
 	Project    string        `json:"project"`
 	Cwd        string        `json:"cwd"`
 	Goal       string        `json:"goal"`
-	Result     string        `json:"result"`
-	Status     string        `json:"status"` // success|failed|cancelled|budget|error
+	Result     string        `json:"result"`           // 答案首行（tier2/3 与 sessions 列表用）
+	Answer     string        `json:"answer,omitempty"` // 完整最终答案（≤900 字节，tier1 续接用；旧条目无此字段）
+	Status     string        `json:"status"`           // success|failed|cancelled|budget|error
 	Steps      int           `json:"steps"`
 	Tools      int           `json:"tools"`
 	Usage      core.Usage    `json:"usage"`

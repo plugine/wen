@@ -13,6 +13,7 @@ wen 这里有多少个文件
 wen 谁占了 8080
 wen 把 storage 挪到上层 backup
 wen 算了，挪回来          # 依赖上一场会话摘要
+wen 要                    # 短回复自动接上一场的结尾提问（如"需要我执行吗？"）
 cat err.log | wen 这什么错
 wen 看下这个截图里的报错 @err.png
 wen                      # 裸交互模式

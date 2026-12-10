@@ -29,7 +29,8 @@ func finalize(ctx context.Context, d Deps, t Task, out Outcome, msgs []core.Mess
 
 	entry := session.IndexEntry{
 		ID: out.SessionID, TS: time.Now(), Project: cfg.Project(), Cwd: cfg.Cwd,
-		Goal: t.Text, Result: firstLine(out.Answer), Status: out.Status,
+		Goal: t.Text, Result: firstLine(out.Answer),
+		Answer: session.TruncateBytes(out.Answer, session.AnswerStoreBytes), Status: out.Status,
 		Steps: out.Steps, Tools: out.ToolCount, Usage: out.Usage,
 		Cost: out.Cost, CostKnown: out.CostKnown, Model: out.Model,
 		DurationMS: out.DurationMS, Changes: out.Changes, Undo: undo, Actions: out.Actions,

@@ -7,6 +7,26 @@ import (
 	"unicode/utf8"
 )
 
+// TestPendingQuestion 验证结尾提问检测：问号结尾、关键词、非提问、空答案。
+func TestPendingQuestion(t *testing.T) {
+	cases := []struct{ name, answer, want string }{
+		{"问号结尾", "结论如下。\n需要我执行吗？", "需要我执行吗？"},
+		{"英文问号", "Done.\nProceed?", "Proceed?"},
+		{"关键词无问号", "方案如上，请确认后继续", "方案如上，请确认后继续"},
+		{"要不要关键词", "要不要顺便更新 README", "要不要顺便更新 README"},
+		{"非提问", "共 3 个文件。", ""},
+		{"空答案", "", ""},
+		{"末尾空行忽略", "需要我执行吗？\n\n", "需要我执行吗？"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := pendingQuestion(tc.answer); got != tc.want {
+				t.Errorf("pendingQuestion(%q) = %q, want %q", tc.answer, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestInjection 表驱动验证分级注入：层级内容、字节预算、其它项目标注、截断。
 func TestInjection(t *testing.T) {
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
@@ -60,6 +80,43 @@ func TestInjection(t *testing.T) {
 				mk("01J0000000000000000000000C", "/p/a", "本项目二", 3, "success"),
 			},
 			wantContains: []string{"[其它项目]"},
+		},
+		{
+			name: "上一场以提问结束注入提问与短回复指引",
+			entries: []IndexEntry{{
+				ID: "01JABCDEFGHJKMNPQRSTVWXYZ1", TS: now.Add(-1 * time.Minute),
+				Project: "/p/a", Goal: "git remote add origin git@github.com:plugine/wen.git",
+				Result: "origin 已存在，要改成 SSH 用：", Status: "success",
+				Answer: "origin 已存在，指向 https 远程。要改成 SSH 用：\n```\ngit remote set-url origin git@github.com:plugine/wen.git\n```\n需要我执行吗？",
+			}},
+			wantContains: []string{"上一场以提问结束: 需要我执行吗？", "短回复", "git remote set-url origin", "最终答复"},
+		},
+		{
+			name: "答案无提问不注入指引",
+			entries: []IndexEntry{{
+				ID: "01JABCDEFGHJKMNPQRSTVWXYZ2", TS: now.Add(-1 * time.Minute),
+				Project: "/p/a", Goal: "统计文件", Result: "共 3 个文件。", Status: "success",
+				Answer: "共 3 个文件。",
+			}},
+			wantContains:    []string{"最终答复"},
+			wantNotContains: []string{"以提问结束"},
+		},
+		{
+			name: "超长答复截断后结尾提问仍存活",
+			entries: []IndexEntry{{
+				ID: "01JABCDEFGHJKMNPQRSTVWXYZ3", TS: now.Add(-1 * time.Minute),
+				Project: "/p/a", Goal: "长任务", Result: "很长的结论", Status: "success",
+				Answer: strings.Repeat("很长的结论", 200) + "\n需要我执行吗？",
+			}},
+			wantContains: []string{"上一场以提问结束: 需要我执行吗？", "…"},
+		},
+		{
+			name: "旧条目无 answer 字段回退 result",
+			entries: []IndexEntry{{
+				ID: "01JABCDEFGHJKMNPQRSTVWXYZ4", TS: now.Add(-1 * time.Minute),
+				Project: "/p/a", Goal: "旧任务", Result: "已完成。", Status: "success",
+			}},
+			wantContains: []string{"最终答复:\n已完成。"},
 		},
 		{
 			name: "超长目标按字节截断",

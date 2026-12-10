@@ -13,6 +13,7 @@ wen how many files are here
 wen who is using 8080
 wen move storage up into backup
 wen never mind, move it back    # uses the previous session summary
+wen yes                         # short replies answer the previous session's closing question
 cat err.log | wen what is this error
 wen check the error in this screenshot @err.png
 wen                             # bare interactive mode
