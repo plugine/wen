@@ -20,7 +20,7 @@ func (t *lsTool) Name() string { return "ls" }
 func (t *lsTool) Schema() core.FuncSchema {
 	return core.FuncSchema{
 		Name:        "ls",
-		Description: "列目录：名称+类型(d/f/l)+大小+相对修改时间，上限300条。只读免审批，优先于 shell ls。",
+		Description: "列目录：名称+类型(d/f/l)+大小+相对修改时间，上限300条。只需看目录结构时用它。",
 		Parameters: objParams(map[string]any{
 			"path":           strProp("目录，默认当前目录"),
 			"depth":          intProp("递归深度，默认1上限3"),

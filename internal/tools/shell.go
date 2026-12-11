@@ -28,7 +28,8 @@ func (t *shellTool) Schema() core.FuncSchema {
 		Name: "shell",
 		Description: "执行 bash 命令（pipefail、无交互、超时杀进程组）。非0退出不致命，输出回喂供自纠。" +
 			"命令已在任务目录执行，无需 cd；换目录用 cwd 参数。" +
-			"破坏性操作尽量合并为一次调用，intent 写清数量。优先用 ls/read/edit 等专用工具。",
+			"探查、执行、校验可用 && 拼成一条；破坏性操作合并为一次调用，intent 写清数量。" +
+			"改单个文件内容优先 edit/write、删除优先 delete（均可 undo）。",
 		Parameters: objParams(map[string]any{
 			"command":    strProp("bash 命令"),
 			"timeout_ms": intProp("默认20000，上限120000"),

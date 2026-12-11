@@ -101,7 +101,8 @@ func Run(ctx context.Context, d Deps, t Task) Outcome {
 	if len(memHits) > 0 {
 		go memory.TouchHits(cfg.Home, memHits)
 	}
-	msgs := buildContext(ctx, cfg.Cwd, t.Text, t.StdinEvidence, t.InlineFiles, t.Images, sessionText, memText)
+	budgetLine := fmt.Sprintf("预算: 最多 %d 次工具调用 · %d 秒\n", maxSteps, wallBudget)
+	msgs := buildContext(ctx, cfg.Cwd, budgetLine, t.Text, t.StdinEvidence, t.InlineFiles, t.Images, sessionText, memText)
 	if t.DryRun {
 		msgs = append(msgs, core.Message{Role: "system", Content: "dry-run 模式：本任务只读。禁止任何写操作（包括 shell 写入/删除/移动/安装）；write/edit/delete 工具已被禁用。只做只读探查，给出计划或结论。"})
 	}
@@ -188,7 +189,7 @@ func Run(ctx context.Context, d Deps, t Task) Outcome {
 			}
 			if forced {
 				d.Rec.Event("budget_warning", map[string]any{"reason": forceReason, "forced": true})
-				msgs = append(msgs, core.Message{Role: "system", Content: "预算已耗尽（" + forceReason + "）。请立即用≤8行总结：已完成到哪一步、什么未完成。明确说\"未完成\"，绝不假装成功。"})
+				msgs = append(msgs, core.Message{Role: "system", Content: "预算已耗尽（" + forceReason + "），不能再调用工具。请立即用≤8行如实总结：已完成什么、还差什么。没做完就明确说\"未完成\"，不要假装成功。"})
 			} else if !softNudged && steps >= cfg.Budget.SoftSteps {
 				softNudged = true
 				d.Rec.Event("budget_warning", map[string]any{"reason": "soft_threshold", "steps": steps})
