@@ -91,32 +91,60 @@ func (t *readTool) Run(ctx context.Context, args map[string]any) core.ToolResult
 	return stamp(start, t.readText(abs, f, st.Size(), offset, limit))
 }
 
-// readText streams the file, keeps only [offset, offset+limit) and counts
-// total lines. Files >1MB are only materialized for the requested range.
+// readText streams the file in large chunks, keeps only
+// [offset, offset+limit) and counts total lines. Only the selected range
+// is materialized as strings, so huge files no longer allocate one
+// string per line while counting.
 func (t *readTool) readText(abs string, f *os.File, size int64, offset, limit int) core.ToolResult {
-	br := bufio.NewReaderSize(f, 64<<10)
+	br := bufio.NewReaderSize(f, 256<<10)
 	var picked []string
 	total := 0
 	first, last := 0, 0
+	var lineBuf []byte
+	lineOpen := false
+	finishLine := func() {
+		if total >= offset && len(picked) < limit {
+			content := strings.TrimRight(string(lineBuf), "\n")
+			content = strings.TrimSuffix(content, "\r")
+			picked = append(picked, fmt.Sprintf("%4d→%s", total, content))
+			if first == 0 {
+				first = total
+			}
+			last = total
+		}
+		lineBuf = lineBuf[:0]
+		lineOpen = false
+	}
 	for {
-		line, err := br.ReadString('\n')
-		if len(line) > 0 {
-			total++
+		frag, err := br.ReadSlice('\n')
+		if len(frag) > 0 {
+			if !lineOpen {
+				lineOpen = true
+				total++
+			}
 			if total >= offset && len(picked) < limit {
-				content := strings.TrimRight(line, "\n")
-				content = strings.TrimSuffix(content, "\r")
-				picked = append(picked, fmt.Sprintf("%4d→%s", total, content))
-				if first == 0 {
-					first = total
-				}
-				last = total
+				lineBuf = append(lineBuf, frag...)
+			}
+			if err == nil { // line ends at '\n'
+				finishLine()
 			}
 		}
-		if err == io.EOF {
-			break
-		}
 		if err != nil {
+			if err == bufio.ErrBufferFull {
+				continue
+			}
+			if err == io.EOF {
+				if lineOpen {
+					finishLine()
+				}
+				break
+			}
 			return fail("读取文件失败", err)
+		}
+		if len(frag) == 0 {
+			// ReadSlice only returns an empty slice with an error; be
+			// defensive against a reader that returns (0, nil).
+			continue
 		}
 	}
 

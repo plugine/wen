@@ -94,15 +94,36 @@ func Run(ctx context.Context, d Deps, t Task) Outcome {
 		"max_steps": maxSteps, "wall_seconds": wallBudget, "continue": t.Continue,
 	})
 
-	// ---- context (parallel loads already warmed by cmd) ----
-	sessionText, prevMessages := loadSessionContext(d, t)
-	memHits := memory.Search(cfg.Home, cfg.Project(), memory.Keywords(t.Text), 5)
-	memText := renderHits(memHits)
+	// ---- context: session tail, memory search and env snapshot load in
+	// parallel; only the final assembly is serial ----
+	var (
+		sessionText  string
+		prevMessages []core.Message
+		memText      string
+		memHits      []memory.Hit
+		env          envSnapshot
+	)
+	var initWG sync.WaitGroup
+	initWG.Add(3)
+	go func() {
+		defer initWG.Done()
+		sessionText, prevMessages = loadSessionContext(d, t)
+	}()
+	go func() {
+		defer initWG.Done()
+		memHits = memory.Search(cfg.Home, cfg.Project(), memory.Keywords(t.Text), 5)
+		memText = renderHits(memHits)
+	}()
+	go func() {
+		defer initWG.Done()
+		env = collectEnv(cfg.Cwd)
+	}()
+	initWG.Wait()
 	if len(memHits) > 0 {
 		go memory.TouchHits(cfg.Home, memHits)
 	}
 	budgetLine := fmt.Sprintf("预算: 最多 %d 次工具调用 · %d 秒\n", maxSteps, wallBudget)
-	msgs := buildContext(ctx, cfg.Cwd, budgetLine, t.Text, t.StdinEvidence, t.InlineFiles, t.Images, sessionText, memText)
+	msgs := buildContext(env, budgetLine, t.Text, t.StdinEvidence, t.InlineFiles, t.Images, sessionText, memText)
 	if t.DryRun {
 		msgs = append(msgs, core.Message{Role: "system", Content: "dry-run 模式：本任务只读。禁止任何写操作（包括 shell 写入/删除/移动/安装）；write/edit/delete 工具已被禁用。只做只读探查，给出计划或结论。"})
 	}

@@ -102,6 +102,17 @@ func run() (exitCode int) {
 	}
 
 	// ---- natural language task ----
+	// Config loading overlaps stdin reading and @file expansion.
+	type cfgResult struct {
+		cfg config.Config
+		err error
+	}
+	cfgCh := make(chan cfgResult, 1)
+	go func() {
+		c, err := config.Load(cwd)
+		cfgCh <- cfgResult{c, err}
+	}()
+
 	stdinIsTTY := term.IsTerminal(int(os.Stdin.Fd()))
 	var stdinData []byte
 	if !stdinIsTTY {
@@ -113,11 +124,12 @@ func run() (exitCode int) {
 		return 2
 	}
 
-	cfg, err := config.Load(cwd)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "配置错误:", err)
+	cr := <-cfgCh
+	if cr.err != nil {
+		fmt.Fprintln(os.Stderr, "配置错误:", cr.err)
 		return 2
 	}
+	cfg := cr.cfg
 	// flags.Yes 是 no-op（v0.2 默认不询问），仅为兼容保留解析。
 	if flags.Model != "" {
 		cfg.Model.Name = flags.Model

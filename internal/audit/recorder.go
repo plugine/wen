@@ -37,9 +37,10 @@ const (
 	TaskEnd        = "task_end"
 )
 
-// Recorder 实现 core.Recorder。所有写入同步落盘（追加 + 每事件 flush），
-// 保证"先写后执行"的 write-ahead 语义；审计失败绝不影响任务本身，
-// 因此写错误一律静默吞掉。
+// Recorder 实现 core.Recorder。事件在动作执行前 Write（先写后执行的
+// write-ahead 语义，进程崩溃后仍可读）；不再对每条事件做 fsync——
+// Sync 只在 Flush 时做一次，避免每条事件都承担一次磁盘同步延迟。
+// 审计失败绝不影响任务本身，因此写错误一律静默吞掉。
 type Recorder struct {
 	id      string
 	dir     string // 会话目录绝对路径；noAudit 时为 ""
@@ -89,7 +90,7 @@ func (r *Recorder) ID() string { return r.id }
 func (r *Recorder) Dir() string { return r.dir }
 
 // Event 追加一条事件：自动附加单调递增 seq、相对创建时刻的毫秒 ms、kind、
-// payload；序列化后整行 Redact 脱敏，追加写并立即 Sync。
+// payload；序列化后整行 Redact 脱敏，然后追加写（不逐条 Sync）。
 func (r *Recorder) Event(kind string, payload map[string]any) {
 	if r.noAudit || r.events == nil {
 		return
@@ -107,10 +108,7 @@ func (r *Recorder) Event(kind string, payload map[string]any) {
 		return
 	}
 	line = append([]byte(Redact(string(line))), '\n')
-	if _, err := r.events.Write(line); err != nil {
-		return
-	}
-	_ = r.events.Sync()
+	_, _ = r.events.Write(line)
 }
 
 // Blob 存储大载荷到 blobs/NNN.<ext>（编号递增），返回绝对路径。
@@ -138,7 +136,7 @@ func (r *Recorder) Blob(data []byte, ext string) string {
 	return path
 }
 
-// Flush 有界 flush。事件本身已同步 Sync，这里再做一次兜底 Sync，
+// Flush 有界 flush。事件写入已交给 OS，这里做一次 Sync 落盘，
 // 并保证最多阻塞 timeout（超时则放弃等待，后台 goroutine 自行完成）。
 func (r *Recorder) Flush(timeout time.Duration) {
 	if r.noAudit || r.events == nil {

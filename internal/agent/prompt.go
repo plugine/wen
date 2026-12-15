@@ -1,10 +1,8 @@
 package agent
 
 import (
-	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -62,7 +60,7 @@ type envCacheEntry struct {
 	mtime time.Time
 }
 
-func collectEnv(ctx context.Context, cwd string) envSnapshot {
+func collectEnv(cwd string) envSnapshot {
 	envCacheMu.Lock()
 	if envCache == nil {
 		envCache = map[string]envCacheEntry{}
@@ -85,13 +83,10 @@ func collectEnv(ctx context.Context, cwd string) envSnapshot {
 		s.Shell = filepath.Base(os.Getenv("SHELL"))
 	}
 
-	// git branch, 20ms budget, skip on failure
-	gctx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
-	out, err := exec.CommandContext(gctx, "git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD").Output()
-	cancel()
-	if err == nil {
-		s.Git = strings.TrimSpace(string(out))
-	}
+	// git branch: read .git/HEAD directly (walks up; .git file for
+	// worktrees) instead of spawning `git rev-parse`. No process, no
+	// 20ms timeout; failure simply leaves the branch empty.
+	s.Git = gitBranch(cwd)
 
 	// top-level entries, first 60, no recursion
 	entries, err := os.ReadDir(cwd)
@@ -117,6 +112,54 @@ func collectEnv(ctx context.Context, cwd string) envSnapshot {
 	return s
 }
 
+// gitBranch returns the current branch name, or "HEAD" for a detached
+// HEAD — matching `git rev-parse --abbrev-ref HEAD` without a subprocess.
+func gitBranch(cwd string) string {
+	dir := cwd
+	for {
+		gitPath := filepath.Join(dir, ".git")
+		st, err := os.Stat(gitPath)
+		if err == nil {
+			gitDir := gitPath
+			if !st.IsDir() {
+				b, err := os.ReadFile(gitPath)
+				if err != nil {
+					return ""
+				}
+				p, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir:")
+				if !ok {
+					return ""
+				}
+				p = strings.TrimSpace(p)
+				if !filepath.IsAbs(p) {
+					p = filepath.Join(dir, p)
+				}
+				gitDir = p
+			}
+			b, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+			if err != nil {
+				return ""
+			}
+			head := strings.TrimSpace(string(b))
+			if ref, ok := strings.CutPrefix(head, "ref:"); ok {
+				if branch, ok := strings.CutPrefix(strings.TrimSpace(ref), "refs/heads/"); ok {
+					return branch
+				}
+				return "HEAD"
+			}
+			if head != "" {
+				return "HEAD" // detached HEAD
+			}
+			return ""
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
 func (s envSnapshot) render() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "环境: %s · shell=%s · cwd=%s\n", s.OS, s.Shell, s.Cwd)
@@ -132,10 +175,10 @@ func (s envSnapshot) render() string {
 // buildContext assembles the fixed-order message array (design 4.3).
 // budgetLine carries the per-run limits (they are config/flag dependent, so
 // they live in the volatile env message, never in systemPrompt).
-func buildContext(ctx context.Context, cwd, budgetLine, task, stdinEvidence string, InlineFiles []InlineFile, images []core.Image, sessionText, memoryText string) []core.Message {
+func buildContext(env envSnapshot, budgetLine, task, stdinEvidence string, InlineFiles []InlineFile, images []core.Image, sessionText, memoryText string) []core.Message {
 	msgs := []core.Message{
 		{Role: "system", Content: systemPrompt},
-		{Role: "system", Content: collectEnv(ctx, cwd).render() + budgetLine},
+		{Role: "system", Content: env.render() + budgetLine},
 	}
 	if sessionText != "" {
 		msgs = append(msgs, core.Message{Role: "system", Content: "最近会话（供指代续接与短回复应答，如\"算了，挪回来\"/\"要\"）：\n" + sessionText})

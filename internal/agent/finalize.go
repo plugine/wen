@@ -75,12 +75,9 @@ func finalize(ctx context.Context, d Deps, t Task, out Outcome, msgs []core.Mess
 		}
 	}
 
-	// GC async
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		audit.GC(cfg.Home, cfg.Audit.RetainDays, cfg.Audit.MaxSessions, cfg.Audit.MaxMB, cfg.Audit.TrashDays)
-	}()
+	// GC is best-effort and intentionally not awaited: it must not add
+	// latency to the exit path. (It still runs in the background.)
+	go audit.GC(cfg.Home, cfg.Audit.RetainDays, cfg.Audit.MaxSessions, cfg.Audit.MaxMB, cfg.Audit.TrashDays)
 
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()

@@ -3,6 +3,7 @@ package input
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,16 +14,16 @@ import (
 )
 
 type Flags struct {
-	Yes       bool
-	DryRun    bool
-	Continue  bool
-	JSON      bool
-	Verbose   bool
-	NoAudit   bool
-	Help      bool
-	Model     string
-	MaxSteps  int
-	Timeout   time.Duration
+	Yes        bool
+	DryRun     bool
+	Continue   bool
+	JSON       bool
+	Verbose    bool
+	NoAudit    bool
+	Help       bool
+	Model      string
+	MaxSteps   int
+	Timeout    time.Duration
 	Subcommand string
 	SubArgs    []string
 }
@@ -241,20 +242,50 @@ func Build(cwd string, nlTokens []string, stdinData []byte) (Input, error) {
 	return in, nil
 }
 
+const (
+	attachmentTextLimit = 8 * 1024
+	attachmentImageMax  = 5 * 1024 * 1024
+)
+
 func loadAttachment(p string, size int64) (Attachment, error) {
-	data, err := os.ReadFile(p)
+	f, err := os.Open(p)
 	if err != nil {
 		return Attachment{}, err
 	}
-	if mime, ok := imageMime(data); ok {
-		if size > 5*1024*1024 {
+	defer f.Close()
+
+	// 只读前 512 字节判定类型：文本附件不再把整个文件读进内存。
+	head := make([]byte, 512)
+	n, err := io.ReadFull(f, head)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return Attachment{}, err
+	}
+	if mime, ok := imageMime(head[:n]); ok {
+		if size > attachmentImageMax {
+			return Attachment{}, fmt.Errorf("图片超过 5MB")
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return Attachment{}, err
+		}
+		data, err := io.ReadAll(io.LimitReader(f, attachmentImageMax+1))
+		if err != nil {
+			return Attachment{}, err
+		}
+		if len(data) > attachmentImageMax {
 			return Attachment{}, fmt.Errorf("图片超过 5MB")
 		}
 		return Attachment{Path: p, Image: &core.Image{MIME: mime, Data: data}}, nil
 	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return Attachment{}, err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, attachmentTextLimit))
+	if err != nil {
+		return Attachment{}, err
+	}
 	s := string(data)
-	if len(s) > 8*1024 {
-		s = s[:8*1024] + "\n…[文件截断到 8KB]"
+	if size > attachmentTextLimit {
+		s += "\n…[文件截断到 8KB]"
 	}
 	return Attachment{Path: p, Content: s}, nil
 }
